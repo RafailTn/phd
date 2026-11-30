@@ -18,8 +18,8 @@ bash src/loci_extraction/run_all.sh
 | `AluACA_hg38_coordinates.tsv` | 344 located AluACAs: ID, accession, host gene, hg38 coords, strand, method, matching CSV entry |
 | `AluACA_hg38.bed` | the same as BED6 |
 | `AluACA_unresolved.tsv` | the 4 that could not be placed unambiguously |
-| `AluACA_union_nr.{bed,tsv,fasta}` | the 765-locus union set (see below) |
-| `snoDB_with_AluACA_union.{tsv,fasta}` | the snoDB 2.0 catalogue with its AluACA tier swapped for the union - 2533 entries (see below) |
+| `AluACA_union_nr.{bed,tsv,fasta}` | the 718-locus union set (see below) |
+| `snoDB_with_AluACA_union.{tsv,fasta}` | the snoDB 2.0 catalogue with its AluACA tier swapped for the union - 2486 entries (see below) |
 
 ## Steps
 
@@ -216,17 +216,17 @@ and nothing written into the project directory.
 ## Union set (`08_build_union.sh`)
 
 Merges the placed AluACAs of [1] and the NapRNAdb loci of [2] into a single
-non-redundant set of 765 intervals.
+non-redundant set of 718 intervals (765 with the length filter off).
 
 | file | contents |
 |---|---|
-| `AluACA_union_nr.bed` | 765 intervals, BED6+1 (with `repeat_family`) |
-| `AluACA_union_nr.fasta` | the same 765, stranded sequence from hg38 |
+| `AluACA_union_nr.bed` | 718 intervals, BED6+1 (with `repeat_family`) |
+| `AluACA_union_nr.fasta` | the same 718, stranded sequence from hg38 |
 | `AluACA_union_nr.tsv` | BED6 + `source` + `repeat_family` |
 
 FASTA headers follow the `snoRNA.txt.fa` convention - `>name.idN`, with the
 sequence on one unwrapped uppercase line - so the file concatenates with that
-catalogue. Numbering runs `id3001`-`id3765`, starting above the highest id in
+catalogue. Numbering runs `id3001`-`id3718`, starting above the highest id in
 `snoRNA.txt.fa` (`id2089`) so the two sets never collide. The format is a
 single token, so the `|` joining a shared locus's two identifiers becomes `_`
 (`AluACA184_hsa-novel-ACA-179.id3002`); the `|` form is kept in the BED and TSV.
@@ -240,26 +240,30 @@ column records which set each interval's coordinates actually came from:
 
 | `source` | n | coordinates from |
 |---|---|---|
-| `naprnadb_only` | 422 | NapRNAdb, no AluACA at this locus |
+| `naprnadb_only` | 375 | NapRNAdb, no AluACA at this locus |
 | `jady_aluaca` | 222 | AluACA, no CSV locus here |
-| `both_naprnadb` | 120 | shared locus, CSV interval was longer |
-| `both_jady` | 1 | shared locus, AluACA interval was longer |
+| `both_naprnadb` | 114 | shared locus, CSV interval was longer |
+| `both_jady` | 7 | shared locus, AluACA interval was longer, or the CSV interval was 300 nt or more |
 
 Zero residual overlaps on either strand, zero duplicate names.
 
-### The optional plausibility filters (`--max-len`, `--min-cov`)
+### The plausibility filters (`--max-len`, `--min-cov`)
 
 Longest-wins admits some intervals that are hard to read as ACA RNAs. Eleven
 NapRNAdb novel-ACA entries run to whole kilobases (up to 6.9 kb) - more like a
-host intron or a LINE than an RNA. Both filters are **off by default**
-(`MAXLEN=0`, `MINCOV=0`), so a rerun reproduces the 765-locus set above; step 08
-prints a warning naming any interval longer than a full-length Alu that survives.
+host intron or a LINE than an RNA. `--max-len` defaults to **300**; `--min-cov` is off.
+`--max-len 0` reproduces the 765-locus set that results before 30 November 2026 used
+(byte-identical, kept in `results/catalogue_unfiltered/`); step 08 then prints a warning
+naming any interval longer than a full-length Alu that survives. The default changed
+because, on DKC1 and GAR1, two thirds of the calls on records of 300 nt or more were no
+longer called at all once those records were gone, and agreement with the published
+DKC1 calls rose (chimeric README, *The ≤300 nt catalogue*).
 
 | flag | drops | union size | longest record |
 |---|---|---|---|
-| *(none)* | - | 765 | 6859 nt |
+| `--max-len 0` | - | 765 | 6859 nt |
 | `--max-len 1000` | 11 CSV rows | 756 | 913 nt |
-| `--max-len 300` | 53 CSV rows | 718 | 296 nt |
+| *(default)* `--max-len 300` | 53 CSV rows | 718 | 296 nt |
 | `--min-cov 20` | 40 CSV rows | 726 | 6859 nt |
 | `--max-len 300 --min-cov 20` | both | 695 | 296 nt |
 
@@ -305,8 +309,8 @@ Two things the numbers hide:
   chr20:416898-416974 - a duplicate in the original submission, not a mapping
   error. Collapsed to one row.
 - **The two sources are not length-comparable.** Jady-only intervals are
-  73-162 nt; NapRNAdb intervals have a median of 178 nt and run to 6859 nt
-  (913 nt if you enable `--max-len 1000`).
+  73-162 nt; NapRNAdb intervals have a median of 167 nt and run to 296 nt
+  (6859 nt with `--max-len 0`).
   Anything that scales with interval length - coverage, peak overlap - needs
   normalising or the union will look source-biased.
 
@@ -328,7 +332,8 @@ ordered by overlap length: `AluSx`, or `AluJb|AluSx1` where a locus spans two.
 Overlap is computed without a strand requirement, and non-Alu elements are
 shown rather than hidden.
 
-**All 765 loci sit in an annotated repeat; none are repeat-free.** All 222
+**All 718 loci sit in an annotated repeat; none are repeat-free** (nor are any of the 765
+with the filter off, the set this paragraph's other counts describe)**.** All 222
 Jády-only AluACAs are Alu-dominant, as they must be. The 39 that are not are
 NapRNAdb-derived and are mostly L1 (the CSV is an Alu *and LINE1* set) plus a
 few FLAM/FRAM Alu monomers and MLT/MER LTR fragments. Loci spanning more than
@@ -343,20 +348,20 @@ called dominant, never in identity.
 ## snoDB catalogue with the union swapped in (`10_replace_aluaca_in_snodb.sh`)
 
 Optional, and independent of everything above: takes the full snoDB 2.0 human
-export [4] and replaces its AluACA tier with the 765-locus union, giving a
+export [4] and replaces its AluACA tier with the 718-locus union, giving a
 single annotation file usable as a counting reference.
 
 | file | contents |
 |---|---|
-| `snoDB_with_AluACA_union.tsv` | 2533 entries, `chrom start end name score strand origin box_type` |
-| `snoDB_with_AluACA_union.fasta` | the same 2533, stranded sequence from hg38 |
+| `snoDB_with_AluACA_union.tsv` | 2486 entries, `chrom start end name score strand origin box_type` |
+| `snoDB_with_AluACA_union.fasta` | the same 2486, stranded sequence from hg38 |
 
-2123 snoDB entries − 352 `box_type == "AluACA"` − 3 duplicates + 765 = **2533**.
+2123 snoDB entries − 352 `box_type == "AluACA"` − 3 duplicates + 718 = **2486**.
 
 | `box_type` | n |
 |---|---|
 | C/D | 1107 |
-| **Alu-ACA** | **765** |
+| **Alu-ACA** | **718** |
 | H/ACA | 507 |
 | SNORD-like | 116 |
 | scaRNA | 33 |
@@ -385,7 +390,7 @@ retained row overlapping a union locus same-strand goes - so it still catches
 whatever is redundant in a different snoDB release. Antisense pairs are kept:
 a snoRNA on the opposite strand is a different RNA.
 
-**Names are unique** (0 duplicates across 2533), which matters for a counting
+**Names are unique** (0 duplicates across 2486), which matters for a counting
 reference. snoDB's `gene_name` is empty for 733 rows and duplicated for 50, so
 a row falls back to its `snodb_id` and any remaining collision gets the id
 appended (`SNORD66_snoDB1753`).

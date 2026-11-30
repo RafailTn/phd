@@ -46,6 +46,8 @@ chimeric eCLIP pipeline - configuration flags
   --cpus N           threads                    [default: nproc]
   --srr ACC          sample accession; repeatable. Defaults to the IP and the
                      input control (SRR30692552 SRR30692553).
+  --bait NAME        the protein the IP pulled down, named in the report
+                                                [default: DKC1]
   --outdir DIR       output directory for a single run_chimeras.sh invocation
                                     [default: $OUT/<arm>/<SRR>]
   --fastq FILE       input reads    [default: $WORK/<SRR>.fastq.gz]
@@ -114,7 +116,7 @@ All arms are dense. --sparse still works for a RAM-limited machine, but names th
 run <species>_<source>_sparse so it cannot overwrite a dense result.
 
 Environment variables of the same name in upper snake case (PROJ, REF, DATA,
-WORK, OUT, SPECIES, ARM, SOURCE, SOURCE_FASTA, CPUS, SRRS, GENOME_INDEX, CONTIGUITY_INDEX,
+WORK, OUT, SPECIES, ARM, SOURCE, SOURCE_FASTA, CPUS, SRRS, BAIT, GENOME_INDEX, CONTIGUITY_INDEX,
 REPEAT_INDEX, REPEAT_FA, SPARSE_D, GEN_RAM, SJDB_OVERHANG, HG38_DIR, GENOME_FA,
 GENCODE, RMSK_BED, GUIDE_BED, ADAPTERS, TARGET_FASTA, TARGET_TAGS, ALU_FASTA, ALU_TSV,
 PUBLISHED, BIN, PYTHON, BEDTOOLS) are honoured as defaults; flags win over them.
@@ -142,6 +144,7 @@ while [ "$#" -gt 0 ]; do
     --source-fasta)   SOURCE_FASTA="$2";   shift 2 ;;
     --cpus)           CPUS="$2";           shift 2 ;;
     --srr)            _cfg_srrs+=("$2");   shift 2 ;;
+    --bait)           BAIT="$2";           shift 2 ;;
     --outdir)         OUTDIR="$2";         shift 2 ;;
     --fastq)          FASTQ="$2";          shift 2 ;;
     --source-bed)     SOURCE_BED="$2";     shift 2 ;;
@@ -285,6 +288,7 @@ SJDB_OVERHANG="${SJDB_OVERHANG:-139}"
 if [ "${#_cfg_srrs[@]}" -gt 0 ]; then SRRS="${_cfg_srrs[*]}"; fi
 SRRS="${SRRS:-SRR30692552 SRR30692553}"
 IP="${IP:-${SRRS%% *}}"
+BAIT="${BAIT:-DKC1}"
 
 # --- input lookup -------------------------------------------------------
 # An input is looked for in the directories it conventionally lives in, then
@@ -484,7 +488,7 @@ _cfg_abs PROJ REF DATA WORK OUT HG38_DIR REF_SPECIES_DIR CHIMERIC_REF_DIR \
          GUIDE_BED ADAPTERS TARGET_FASTA ALU_FASTA ALU_TSV PUBLISHED SOURCE_FASTA \
          SOURCE_BED OUTDIR FASTQ
 
-export PROJ SRC REF DATA WORK OUT SPECIES ARM SOURCE SOURCE_FASTA CPUS SRRS IP \
+export PROJ SRC REF DATA WORK OUT SPECIES ARM SOURCE SOURCE_FASTA CPUS SRRS IP BAIT \
        GENOME_INDEX CONTIGUITY_INDEX REPEAT_INDEX REPEAT_FA SPARSE_D GEN_RAM SJDB_OVERHANG \
        HG38_DIR REF_SPECIES_DIR GENOME_FA GENCODE RMSK_BED GUIDE_BED \
        GENOME_FA_NAME GENCODE_NAME GENCODE_SUBDIR GENCODE_RELEASE \

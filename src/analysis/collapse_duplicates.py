@@ -30,7 +30,7 @@ one naming scheme.  When rule 3 hands the sequence over from snoDB, the union
 interval no longer matches its sequence, so --bed / --bed-out write a corrected
 BED; the extension is verified genomic (checked against hg38 for AluACA163).
 
-Outputs: a merged non-redundant FASTA (1951 + 765 - 15 = 2701 records) and a
+Outputs: a merged non-redundant FASTA (1951 + 718 - 15 = 2654 records) and a
 TSV recording which rule fired for each of the fifteen.
 """
 
@@ -116,7 +116,7 @@ def main():
         uni_by_seq.setdefault(seq, name)
 
     # Pair up by exact containment, either direction.  A dict of union sequences
-    # makes the identical case O(1); containment needs the scan, but 765 x 1951
+    # makes the identical case O(1); containment needs the scan, but 718 x 1951
     # substring tests on ~150 nt strings is a couple of seconds.
     pairs = []           # (sno_name, sno_seq, uni_name, uni_seq)
     for sname, sseq in sno:

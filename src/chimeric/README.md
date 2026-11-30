@@ -39,8 +39,24 @@ There is one committed report per genome build, so the two can be read side by s
 | `arm3_hg19_merged` | `results/chimeric/RESULTS.hg19.md` |
 | any other arm | `results/chimeric/<arm>/RESULTS.md` |
 
-Both committed files are tracked; everything else stays out of git. Writing per-arm
+These paths are relative to `--out`, which defaults to `results/chimeric`. Writing per-arm
 means running several arms never leaves one report holding whichever finished last.
+
+**The current result is neither of these.** It is
+[`results/chimeric_chr25/RESULTS.hg19.md`](../../results/chimeric_chr25/RESULTS.hg19.md):
+arm3 rerun against the 25-reference hg19 index, with its output sent to a separate
+`--out` so it cannot overwrite the full-index run:
+
+```bash
+bash src/chimeric/run_all.sh arm3 --out results/chimeric_chr25 \
+    --genome-index ref/chimeric/hg19_chr25_star_index \
+    --contiguity-index ref/chimeric/hg19_star_index
+```
+
+Why the 25-reference index is the right one is explained in
+[Unplaced contigs cost 27 % of the calls](#unplaced-contigs-cost-27--of-the-calls-and-hg38-cannot-get-them-back).
+The hg38 report in `results/chimeric/RESULTS.md` is kept for the record but superseded:
+GRCh38's rDNA models make that build unable to reproduce the published calls.
 
 `make_report.py` follows `--gtag` throughout — the title, the genomic column of the
 crosstab, the biotype and mRNA sections and the published cross-check all name the build
@@ -112,7 +128,7 @@ The published output for this sample (`data/DKC1_IP.snoRNA.hg19.chimeras.csv`) h
 45,810 genomic chimeras against our 38,149 on hg38, with 28,085 read names shared.
 Three things differ at once, so they are separated with a 2x2:
 
-|          | plain `snoRNA.txt.fa` (1,951) | merged AluACA+snoRNA (2,701) |
+|          | plain `snoRNA.txt.fa` (1,951) | merged AluACA+snoRNA (2,654; 2,701 before 30 Nov 2026) |
 |----------|-------------------------------|------------------------------|
 | **hg38** | arm2 — catalogue effect       | arm0 — the headline run      |
 | **hg19** | arm1 — the reproduction       | arm3 — build stability       |
@@ -207,7 +223,7 @@ inferred from read names and the length distribution, not from a coordinate matc
 
 ## Which SRA run to use
 
-`data/` holds four runs. Only two are chimeric eCLIP:
+DKC1 has four runs. Only two are chimeric eCLIP, and only those two are kept here (in `data/`):
 
 | run | GSM | reads | length | what |
 |---|---|---|---|---|
@@ -260,18 +276,18 @@ each other, so no version pin is needed.
 
 ## Why the source catalogue keeps the snoRNAs in
 
-`--source_rna_fasta` is `data/AluACA_snoRNA_merged_nr.fasta`: the 765-locus AluACA union
+`--source_rna_fasta` is `results/AluACA_snoRNA_merged_nr.fasta`: the 718-locus AluACA union
 merged with the 1936 records of `snoRNA.txt.fa`. Running AluACAs alone would be a
 mistake — bowtie2 scores each read against the whole catalogue at once, so keeping the
 real snoRNAs in means an AluACA call is an AluACA *beating every snoRNA*, not an AluACA
 being the only thing on offer.
 
-AluACA records are exactly those whose FASTA id ends `.id3xxx` (3001–3765, numbered above
+AluACA records are exactly those whose FASTA id ends `.id3xxx` (3001–3718, numbered above
 `snoRNA.txt.fa`'s highest id so the two sets cannot collide).
 
 On a 321k-read pilot this separates cleanly: of reads with a best-scoring guide,
 **5.9 % best-hit an AluACA, 94.0 % a snoRNA, and only 0.1 % are ambiguous between the
-two**. Adding the 765 AluACAs costs only 3.4 % more aligned reads and takes mean
+two**. Adding the AluACAs (765 of them in that pilot) costs only 3.4 % more aligned reads and takes mean
 alignments per read from 7.4 to 9.4 — the Alu redundancy does not blow up `bowtie2 -a`.
 
 ## Changes to the upstream code
@@ -321,7 +337,7 @@ The pipeline runs with `--keep`, because its cleanup step deletes the per-target
 | `ref/chimeric/repbase/human_repbase.fa` | 1144 consensus sequences, RepBase `humrep.ref` + `humsub.ref` |
 | `ref/chimeric/repbase_star_index` | STAR index of the above |
 | `ref/chimeric/hg38_star_index` | GRCh38 primary + GENCODE v47, `sjdbOverhang 139`, dense |
-| `ref/chimeric/guide_loci.hg38.bed` | 2533 guide loci from `snoDB_with_AluACA_union.tsv` |
+| `ref/chimeric/guide_loci.hg38.bed` | 2486 guide loci (2481 in the hg19 file) from `snoDB_with_AluACA_union.tsv` |
 | `ref/chimeric/rmsk.hg38.bed` | UCSC RepeatMasker, for the Alu-to-Alu flag |
 
 The committed results are built on **dense** STAR indices (`--genomeSAsparseD 1`), which
@@ -528,3 +544,137 @@ python3 src/chimeric/annotate_chimeras.py --gtag hg19 \
     --annotated results/chimeric_chr25/arm3_hg19_merged/SRR30692552.annotated.tsv \
     --out       results/chimeric_chr25/arm3_hg19_merged/SRR30692552.annotated.tsv
 ```
+
+## The ≤300 nt catalogue
+
+Since 30 November 2026 `loci_extraction` drops NapRNAdb intervals of 300 nt or more by
+default, so the guide set holds 718 AluACAs (was 765) and 2,654 records (was 2,701). bowtie2
+gives a read to its best hit over the whole catalogue, so a record's chance of winning grows
+with its length, and the eleven kb-long records (up to 6.9 kb) collected guides by area.
+
+Evidence, from remapping DKC1 and GAR1 (`arm3`, 25-reference index) with both catalogues:
+
+| usable IP calls whose first-listed guide was ≥300 nt | DKC1 (904) | GAR1 (1,089) |
+|---|---|---|
+| no longer called | 623 (69%) | 717 (66%) |
+| moved to another AluACA | 186 (21%) | 282 (26%) |
+| became a snoRNA call | 64 (7%) | 57 (5%) |
+| ambiguous or no longer usable | 31 (3%) | 33 (3%) |
+
+Calls on shorter records kept their guide: 1,208 of 1,209 (DKC1), 1,565 of 1,566 (GAR1). Every
+usable snoRNA call survived. Against the published DKC1 calls, shared reads rose from 92.4%
+to 94.1% and calls only this arm makes fell from 10,691 to 7,155. The price is the DKC1
+headline: the AluACA -> genome false-positive share rises from 63.9% (53.6-75.7) to 75.5%
+(62.1-91.1): its IP calls fall 30% (1,782 to 1,249) and its input calls 17% (146 to 121). Calls that fall on
+another AluACA instead mostly match some other locus better than any catalogue locus.
+
+Which results use which catalogue:
+
+| path | catalogue |
+|---|---|
+| `results/chimeric_chr25/arm3_hg19_merged`, `RESULTS.hg19.md` | ≤300 nt |
+| `results/chimeric_pairs/<pair>/` | ≤300 nt |
+| `results/chimeric_pairs75/`, `results/chimeric_trunc75/` | ≤300 nt |
+| `results/chimeric_chr25/arm0_hg38_merged`, `results/chimeric/` merged arms | 765 loci |
+| `results/chimeric_chr25_unfiltered/`, `results/chimeric_pairs_unfiltered/`, `results/chimeric_crossbait_unfiltered/` | 765 loci |
+| `results/chimeric_chr25_GAR1/`, `results/chimeric_chr25_FBL/` | 765 loci |
+
+`arm1` and `arm2` use the plain catalogue and are unaffected. AluACA ids were renumbered
+(`id3001`-`id3718`), so **an AluACA id names a different record in an old and a new result**:
+compare by name. Figures elsewhere in this README that name 765 loci or come from `arm0` are
+measurements of the old catalogue.
+
+## All fourteen IP/input pairs
+
+`results/chimeric_pairs/samples.tsv` lists the pairs of Song et al. 2025 (GSE277414) with
+bait, complex, cell line and runs. Each is mapped the way DKC1 is, one `--out` per pair
+(the DKC1 entry is a symlink to `results/chimeric_chr25`):
+
+```bash
+bash src/chimeric/run_all.sh arm3 --bait NOP58 --out results/chimeric_pairs/NOP58_HEK293T \
+    --genome-index ref/chimeric/hg19_chr25_star_index \
+    --contiguity-index ref/chimeric/hg19_star_index \
+    --skip fastq,refs,index,compare --published "$PWD/none" SRR30692554 SRR30692555
+```
+
+`--published` names a file that does not exist because the published CSV is DKC1's; no other
+bait has one here. The FASTQs are in `work/chimeric/`. With 32 CPUs a pair takes 30-60 minutes.
+
+**The libraries are not all the same length.** FBL, NOP56 and NOP58 in HEK293T (IP and
+input) are 75-nt runs; the other eleven pairs are 150-151 nt.
+
+| | raw | trimmed | guide / target arm, median |
+|---|---|---|---|
+| FBL, NOP56, NOP58 HEK293T | 75 | about 48 | 20 / 27 |
+| the other 11 pairs | 150-151 | 59-99 | 36-53 / 42-51 |
+
+A 20-nt arm is rarely unique among Alus and short arms are called differently, so a chimera
+rate from one group cannot be compared with one from the other. IP against input **within** a
+pair is unaffected. FBL in HepG2 (151 nt) is the C/D control at the length of the H/ACA baits.
+
+### The 75-nt test
+
+`trunc75_analysis.py` compares DKC1 and GAR1, with their raw reads cut to the first 75
+bases and remapped, against the three 75-nt C/D baits; the arms then match (20-21 / 27 nt).
+IP rate in the H/ACA baits over the C/D baits (pooled, exact 95% CI, counting reads):
+
+| calls | 150-nt against 75-nt | both 75 nt |
+|---|---|---|
+| AluACA `unique` | 30x (15-67) | **0.96x (0.22-3.4)**, 4 against 9 calls |
+| AluACA `elsewhere` | 22.6x (19.5-26.3) | 0.46x (0.32-0.64) |
+| AluACA, all | 4.4x (4.1-4.6) | 0.49x (0.43-0.55) |
+| H/ACA guides, `unique` (positive control) | 20x (19-21) | 2.7x (2.5-2.9) |
+| C/D guides (should favour the C/D baits) | 1.7x | 0.13x (0.12-0.13) |
+
+So the HEK293T contrast in AluACA chimera rates came from read length. For `unique` calls
+the test is undecided, since the interval covers both no enrichment and the 2.7x of the H/ACA
+guides. The controls separate every library correctly. Limits: two against three libraries,
+one per bait, so the intervals ignore library-to-library variation; truncation does not match
+fragment size or complexity. Output: `results/chimeric_trunc75/trunc75.txt` (not committed).
+
+```bash
+python3 src/chimeric/crossbait_compute.py --samples results/chimeric_trunc75/samples_all.tsv \
+    --pipeline results/chimeric_trunc75/pairs --out results/chimeric_trunc75 --only calls --force
+python3 src/chimeric/trunc75_analysis.py > results/chimeric_trunc75/trunc75.txt
+```
+
+## Guide types and known targets
+
+`build_guide_table.py` writes `results/guide_table.tsv`: the type (H/ACA, C/D, AluACA) and
+known rRNA/snRNA targets of each of the 2,654 records. snoDB 2.0 is joined by **sequence**,
+never by name or id, and snoRNABase positions are converted to the 45S reference with
+`data/rrna_numbering.tsv`. Rerun it after any catalogue change. Checked on the ≤300 nt
+catalogue: 141 distinct H/ACA 45S positions, 371 of 381 H/ACA targets on a T, and all 1,183
+types recovered from archived calls agree.
+
+## Cross-bait report
+
+`results/chimeric_crossbait/RESULTS.hg19.md` asks where AluACA guide arms come from in all
+fourteen pairs. It reads the per-pair outputs above and re-maps nothing:
+
+```bash
+python3 src/chimeric/build_guide_table.py
+python3 src/chimeric/crossbait_compute.py
+python3 src/chimeric/make_crossbait_report.py --previous results/chimeric_crossbait_unfiltered
+```
+
+> **Status, 30 November 2026:** not yet regenerated with the ≤300 nt catalogue, so
+> `results/chimeric_crossbait/` is empty until the last pairs are mapped. The earlier report
+> is in `results/chimeric_crossbait_unfiltered/`. It predates the read-length finding: do not
+> quote its between-bait chimera rates or correlations that include the 75-nt libraries.
+
+`crossbait_compute.py` aligns every guide arm to the genome with bowtie and adds a `prov`
+column (`unique`, `tied`, `elsewhere`, `truncated`, `nohit`); it builds
+`ref/chimeric/hg19_chr25_bowtie_index` when missing (about an hour). Like the artefact flags
+it is a column, not a filter. Stages are skipped when their output exists; `--force` reruns
+them. `--previous` adds a before/after table.
+
+Mistakes caught while building it:
+
+- The four top AluACA guides of an early pass were 2-6.9 kb records.
+- An H/ACA-over-C/D bait ratio of 9.5x was first read as a bait effect. It compared 150-nt
+  with 75-nt libraries and must not be used; arms that match another Alu better showed an
+  even larger ratio.
+- Leaving the 75-nt libraries out moves the bait-level correlation from 0.91 to 0.80 (9 baits).
+- The bound-locus enrichment looked like 43% against 6% until compared with unique
+  non-chimeric reads (31%), which share its mappability bias.

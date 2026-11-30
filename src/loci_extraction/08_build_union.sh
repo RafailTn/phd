@@ -10,9 +10,10 @@
 # keeps the LONGER interval and joins both identifiers, so no locus is
 # represented by a truncated interval.
 #
-# Two optional plausibility filters on the NapRNAdb side, both OFF by default
-# so a rerun reproduces the committed catalogue. Whatever they leave behind,
-# the summary at the end warns about intervals longer than a full-length Alu.
+# Two plausibility filters on the NapRNAdb side: --max-len defaults to 300,
+# --min-cov is OFF by default (--max-len 0 gives the old 765-locus set). Whatever
+# they leave behind, the summary at the end warns about intervals longer than a
+# full-length Alu.
 #
 #   --max-len N   drop intervals >= N nt. The NapRNAdb novel-ACA entries run up
 #                 to 6,859 nt -- a host intron or a LINE rather than an RNA, and

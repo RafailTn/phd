@@ -5,7 +5,7 @@ and test whether these RNAs act as real DKC1 guides.
 
 | directory | what it does | run it with |
 |---|---|---|
-| [`src/loci_extraction/`](src/loci_extraction/) | places the published AluACA sequences on hg38 and builds the 765-locus union catalogue | `bash src/loci_extraction/run_all.sh` |
+| [`src/loci_extraction/`](src/loci_extraction/) | places the published AluACA sequences on hg38 and builds the 718-locus union catalogue | `bash src/loci_extraction/run_all.sh` |
 | [`src/analysis/`](src/analysis/) | compares that catalogue against snoDB's snoRNAs and merges the two into one non-redundant guide set | `python3 src/analysis/collapse_duplicates.py` |
 | [`src/chimeric/`](src/chimeric/) | finds AluACA-guided chimeric reads in DKC1 chimeric eCLIP and says what the other arm is | `bash src/chimeric/run_all.sh` |
 
@@ -19,8 +19,14 @@ Each directory has its own README with the method and the reasoning.
 
 The result is [`results/chimeric_chr25/RESULTS.hg19.md`](results/chimeric_chr25/RESULTS.hg19.md),
 on hg19 with the 25-contig index. `make_report.py` writes it from the pipeline's output.
-Nobody edits it by hand. The hg38 reports are kept for the record but superseded: GRCh38's
+Nobody edits it by hand. It uses the 718-locus catalogue (intervals under 300 nt); results from
+the earlier 765-locus catalogue are in `results/*_unfiltered/`. The hg38 reports are kept for the record but superseded: GRCh38's
 rDNA models make that build unable to reproduce the published calls.
+
+The same pipeline is run on all fourteen IP/input pairs of Song et al. 2025, into
+`results/chimeric_pairs/<pair>/`. A cross-bait report compares them. The libraries differ in
+read length, which limits that comparison: see
+[the chimeric README](src/chimeric/README.md#all-fourteen-ipinput-pairs).
 
 ## Conventions
 
@@ -108,7 +114,7 @@ that supplies the input. The script does not stop part-way through a run.
 data/     inputs -- catalogues, published tables, SRA runs   (gitignored)
 ref/      references -- genomes, annotations, STAR indices   (gitignored)
 work/     scratch, FASTQs, logs                              (gitignored)
-results/  outputs; only RESULTS.md and the arm comparisons are committed
+results/  outputs; only RESULTS*.md and the arm comparisons are committed
 deps/     the pixi environment that provides every tool
 src/      the pipelines
 ```

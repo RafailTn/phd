@@ -3,7 +3,7 @@
 #
 # Takes the full snoDB 2.0 TSV export, drops every row whose box_type is
 # "AluACA" (352 of them - fixed-width windows that are largely the Jady set
-# re-expressed), and substitutes the 765-locus union built by step 08.
+# re-expressed), and substitutes the union built by step 08.
 #
 # COORDINATES: the snoDB export is 1-based inclusive (verified: end-start+1
 # equals its own `length` column for all 2123 rows). The union is BED, 0-based

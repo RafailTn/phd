@@ -34,6 +34,44 @@ MANAKOV = 'Manakov et al. 2022, bioRxiv, doi:10.1101/2022.02.13.480296'
 # A guide class, stratum or guide is only said to carry real chimeras when the upper
 # bound of its false-positive share is below this. 1.0 = "input cannot explain all of it".
 SIGNAL = 1.0
+# What each IP bait is, for the sentence explaining why snoRNA-guided rRNA chimeras are
+# the positive control. A bait outside the table gets the generic wording rather than a
+# claim about its biology. C/D baits get their own sentence: the snoRNA catalogue pools
+# C/D and H/ACA guides, so only part of that class is their positive control, and the
+# H/ACA-like AluACAs become a specificity control rather than the hypothesis.
+BAIT_ROLE = {
+    'DKC1': 'the H/ACA pseudouridine synthase',
+    'GAR1': 'a core protein of the H/ACA snoRNP, bound alongside the pseudouridine '
+            'synthase DKC1',
+    'FBL': 'fibrillarin, the C/D box snoRNP 2\'-O-methyltransferase',
+    'NOP56': 'a core protein of the C/D box snoRNP, bound alongside fibrillarin and NOP58',
+    'NOP58': 'a core protein of the C/D box snoRNP, bound alongside fibrillarin and NOP56',
+    'NOLC1': 'Nopp140, a nucleolar chaperone that associates with both C/D and H/ACA '
+             'snoRNPs without being a core protein of either',
+    'LARP7': 'a core protein of the 7SK snRNP, which also helps C/D scaRNAs guide '
+             'U6 snRNA 2\'-O-methylation',
+    'SMNDC1': 'SPF30, a spliceosomal protein associated with the U2 snRNP',
+    'WDR43': 'UTP5, a component of the UTP-A subcomplex of the small-subunit processome, '
+             'which assembles on the U3 snoRNA',
+    'UTP18': 'a component of the UTP-B subcomplex of the small-subunit processome, '
+             'which assembles on the U3 snoRNA',
+    'ZC3H8': 'a zinc-finger protein of the little elongation complex, which transcribes '
+             'snRNA genes',
+}
+HACA_BAITS = {'DKC1', 'GAR1'}
+CD_BAITS = {'FBL', 'NOP56', 'NOP58'}
+# Any other bait -- listed above or not -- is not a core snoRNP protein, so snoRNA-guided
+# chimeras are not its positive control by construction.
+# SRA run -> GEO sample, from `efetch -db sra -rettype runinfo` (GSE277414). Not from the
+# SRA web search page, which pairs these titles with the wrong runs.
+RUN_GSM = {
+    'SRR30692552': 'GSM8521923',   # DKC1 IP
+    'SRR30692553': 'GSM8521922',   # DKC1 input
+    'SRR30692550': 'GSM8521925',   # GAR1 IP
+    'SRR30692551': 'GSM8521924',   # GAR1 input
+    'SRR30692558': 'GSM8521917',   # fibrillarin IP (HEK293T)
+    'SRR30692559': 'GSM8521916',   # fibrillarin input (HEK293T)
+}
 
 
 def share_ci(x, y, n1, n2, conf=CONF):
@@ -131,7 +169,12 @@ def read_counts(outdir, uid):
     cut = os.path.join(outdir, f'{uid}.cut.adapt.log')
     if os.path.exists(cut):
         with open(cut) as fh:
-            rows = [l.split('\t') for l in fh if l.startswith('OK')]
+            # One header + one data row per cutadapt round. Status is OK or WARN (a
+            # warning, not a failure -- the round still trimmed), so match on not
+            # being a header rather than on OK, or a WARN first round drops out and
+            # "raw" becomes the second round's already-trimmed input.
+            rows = [l.split('\t') for l in fh
+                    if l.strip() and not l.startswith('status')]
         if rows:
             n['raw'] = int(rows[0][1])
             n['trimmed'] = int(rows[-1][6])
@@ -294,7 +337,18 @@ def main():
                         'the results directory. Default: %(default)s.')
     p.add_argument('--resdir', default=None,
                    help='Results directory for the arm. Default: <results>/<arm>.')
-    p.add_argument('--published', default=find_input('DKC1_IP.snoRNA.hg19.chimeras.csv'))
+    p.add_argument('--bait', default=os.environ.get('BAIT', 'DKC1'),
+                   help='The protein the IP pulled down; named in the title and prose. '
+                        'Default: %(default)s.')
+    p.add_argument('--published', default=find_input('DKC1_IP.snoRNA.hg19.chimeras.csv'),
+                   help='Published chimeras for this same sample, for the cross-check. '
+                        'A path that does not exist skips the cross-check -- do that for '
+                        'any sample other than the published DKC1 IP.')
+    p.add_argument('--alu-fasta', default=os.environ.get('ALU_FASTA') or find_input('AluACA_union_nr.fasta'),
+                   help='AluACA union FASTA, counted for the prose [$ALU_FASTA]')
+    p.add_argument('--source-fasta', default=os.environ.get('SOURCE_FASTA')
+                   or find_input('AluACA_snoRNA_merged_nr.fasta'),
+                   help='guide catalogue FASTA the run used, counted for the prose [$SOURCE_FASTA]')
     p.add_argument('--rmsk', default=None,
                    help='RepeatMasker BED, for the Alu orientation analysis. '
                         'Default: $RMSK_BED, else ref/chimeric/rmsk.<gtag>.bed.')
@@ -326,9 +380,11 @@ def main():
     ctrl = load(os.path.join(a.resdir, f'{a.inp}.annotated.tsv'))
     n_ip = read_counts(os.path.join(a.resdir, a.ip), a.ip)
     n_ct = read_counts(os.path.join(a.resdir, a.inp), a.inp)
+    # An older run can carry a different catalogue from the default one, so count what was passed.
+    n_alu, n_merged = (sum(l[0] == '>' for l in open(f)) for f in (a.alu_fasta, a.source_fasta))
 
     o = []
-    o.append(f'# AluACA-guided chimeric reads in DKC1 chimeric eCLIP ({a.gtag})\n')
+    o.append(f'# AluACA-guided chimeric reads in {a.bait} chimeric eCLIP ({a.gtag})\n')
     o.append('Generated by `src/chimeric/make_report.py` from the pipeline output; '
              're-run it after any rerun rather than editing numbers here. '
              'The procedure, the reference build and every deviation from upstream '
@@ -357,7 +413,7 @@ def main():
     o.append('## Samples\n')
     samp = pd.DataFrame({
         'role': ['IP', 'input (assumed unligated: false-positive control)'],
-        'GSM': ['GSM8521923', 'GSM8521922'],
+        'GSM': [RUN_GSM.get(a.ip, 'unknown'), RUN_GSM.get(a.inp, 'unknown')],
         'raw reads': [n_ip.get('raw', 0), n_ct.get('raw', 0)],
         'after trimming': [n_ip.get('trimmed', 0), n_ct.get('trimmed', 0)],
         'after repeat+genome masking': [n_ip.get('after_genome_mask', 0),
@@ -375,7 +431,7 @@ def main():
     o.append(crosstab(ip, f'{a.ip} — IP', a.gtag))
     o.append('')
     o.append(crosstab(ctrl, f'{a.inp} — input', a.gtag))
-    o.append('\n`guide_class` is decided by exact membership of the 765 AluACA union names, '
+    o.append(f'\n`guide_class` is decided by exact membership of the {n_alu} AluACA union names, '
              'not by identifier pattern: 92 names in `snoRNA.txt.fa` also begin `id3` and a '
              'prefix test miscounts them as AluACA. `ambiguous` means a read\'s equal-scoring '
              'guides span both catalogues.\n')
@@ -402,7 +458,7 @@ nor the GEO protocol says whether the input then goes through the chimeric ligat
 false positive from the pipeline or from library preparation.
 
 The data are consistent with that assumption but do not prove it. snoRNA-guided rRNA
-chimeras, the canonical DKC1 pairing, occur at {rr_ipm:,.1f} usable calls per million trimmed
+chimeras, the canonical {a.bait} pairing, occur at {rr_ipm:,.1f} usable calls per million trimmed
 reads in the IP against {rr_ctm:,.1f} in the input, {rr_fold}. Ligation of a dilute lysate
 that simply worked badly would also give few chimeras. If the assumption is wrong, the
 input contains some real chimeras, and every false-positive share below is an
@@ -432,7 +488,7 @@ that were not paired in the cell. Those are documented for chimeric eCLIP: mixin
 and rat lysates before an AGO2 IP gave 8.6% of human miRNA chimeras with rat targets,
 against a 1.2% baseline, and diluting the beads lowered the rate without reaching
 significance, so crowding on the beads and complexes meeting new RNA after lysis were not
-separated ({MANAKOV}). That rate was measured for AGO2 and may differ for DKC1. The part
+separated ({MANAKOV}). That rate was measured for AGO2 and may differ for {a.bait}. The part
 of it this data can see is estimated from chrM, below.
 """)
 
@@ -520,8 +576,21 @@ threshold is a conclusion about short arms, not about pairing.
         return (f'{what}: an estimated **{_pct(sh)}** false positives '
                 f'(95% CI {_pct(lo)} - {_pct(hi)}; {x:,} IP, {y:,} input calls), '
                 f'**{verdict(hi)}**.')
-    o.append('\nDKC1 is the H/ACA pseudouridine synthase, so snoRNA guides are the positive '
-             'control, and rRNA is their canonical substrate. '
+    role = BAIT_ROLE.get(a.bait, 'not a core snoRNP protein')
+    if a.bait not in HACA_BAITS | CD_BAITS:
+        lead = (f'\n{a.bait} is {role}. It is not a core snoRNP protein, so snoRNA-guided '
+                'chimeras are not a positive control by construction: any it carries come '
+                'from snoRNPs it contacts or co-purifies with, and their rate is a '
+                'measurement, not a check on the method. ')
+    elif a.bait in CD_BAITS:
+        lead = (f'\n{a.bait} is {role}. The snoRNA catalogue pools C/D and H/ACA guides, so '
+                'only its C/D part is a positive control here; rRNA is the canonical substrate '
+                'of both. AluACAs are H/ACA-like, so a C/D bait is not expected to carry them, '
+                'and AluACA chimeras here argue against an H/ACA-specific origin. ')
+    else:
+        lead = (f'\n{a.bait} is {role}, so snoRNA guides are the positive '
+                'control, and rRNA is their canonical substrate. ')
+    o.append(lead
              + say('snoRNA', 'rRNA', 'snoRNA-guided rRNA chimeras') + ' '
              + say('snoRNA', a.gtag, 'snoRNA-guided genomic chimeras') + '\n')
     if have_alu:
@@ -536,7 +605,7 @@ threshold is a conclusion about short arms, not about pairing.
                      'and the bias can differ between strata: a stratum below 100% further down is '
                      'a lead, not a measurement.\n')
         if ('AluACA', a.gtag) in res and res[('AluACA', a.gtag)][4] >= SIGNAL:
-            o.append('That is not the same as saying AluACAs do not pair with DKC1 targets. '
+            o.append(f'That is not the same as saying AluACAs do not pair with {a.bait} targets. '
                      'It says that, at this input depth and with the artefacts identified so '
                      'far, any real AluACA chimeras cannot be separated from the calls the '
                      'pipeline makes in the input. The rows and strata below '
@@ -821,15 +890,15 @@ Names joined by `|` are ambiguous calls, not composites.
         o.append(f'The published output for this same sample '
                  f'(`{os.path.basename(a.published)}`, hg19, plain 1951-record snoRNA source) '
                  f'holds **{pub:,}** genomic chimeras. This rerun ({a.gtag}, merged '
-                 f'2701-record source) gives **{ours:,}**.\n')
+                 f'{n_merged}-record source) gives **{ours:,}**.\n')
         # On an hg19 arm the build term drops out, which is the whole point of
         # running one: what is left is the catalogue and the masking index.
         same_build = a.gtag == 'hg19'
-        differs = ('a source catalogue with 765 extra sequences competing for the same '
+        differs = (f'a source catalogue with {n_alu} extra sequences competing for the same '
                    'reads, and a repeat-masking index built from public RepBase rather '
                    'than the lab\'s own'
                    if same_build else
-                   'different genome build, a source catalogue with 765 extra sequences '
+                   f'different genome build, a source catalogue with {n_alu} extra sequences '
                    'competing for the same reads, and a repeat-masking index built from '
                    'public RepBase rather than the lab\'s own')
         o.append(f'\nExact agreement is not expected: {differs}. Preprocessing, however, '

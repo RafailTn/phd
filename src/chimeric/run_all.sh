@@ -198,7 +198,7 @@ step_report () {
   [ -n "${MITO_SHARE:-}" ] && rep_args+=(--mito-share "$MITO_SHARE")
   "$PYTHON" "$SRC/make_report.py" \
     ${rep_args[@]+"${rep_args[@]}"} \
-    --arm "$ARM" --resdir "$OUT/$ARM" \
+    --arm "$ARM" --resdir "$OUT/$ARM" --bait "$BAIT" \
     --ip "${SAMPLES[0]}" --input "${SAMPLES[1]}" \
     --published "$PUBLISHED" --rmsk "$RMSK_BED" \
     --bedtools "$BEDTOOLS" --gtag "$SPECIES" \

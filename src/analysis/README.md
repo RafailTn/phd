@@ -127,7 +127,7 @@ pairs collapsed: 15  (union kept 14, snoDB sequence kept 1)
   union-ACA-canonical      4
   5prime-offset            3
   longer-5prime-hairpin    2
-merged records: 1936 + 765 = 2701 -> AluACA_snoRNA_merged_nr.fasta
+merged records: 1936 + 718 = 2654 -> AluACA_snoRNA_merged_nr.fasta
 ```
 
 The surviving record always keeps the union header so the merged file has one
@@ -136,7 +136,7 @@ naming scheme. The single case where the snoDB *sequence* wins is
 3'-half only by design, so `SNODB2089` supplies 36 nt of the omitted 5'
 hairpin. That extension is genomic (verified against hg38), so `--bed-out`
 writes the corrected interval, chr19:23751717-23751832(-). Re-extracting the
-corrected BED reproduces all 765 union sequences in the merged FASTA exactly.
+corrected BED reproduces all 718 union sequences in the merged FASTA exactly.
 
 One duplicate sequence survives on purpose: `hsa-novel-ACA-462` and
 `hsa-novel-ACA-463` are identical over 262 nt but sit ~3 kb apart on chr19

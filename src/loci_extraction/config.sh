@@ -33,8 +33,8 @@ AluACA -> hg38 pipeline - configuration flags
   --rmsk FILE        UCSC RepeatMasker table (tab-separated, gzipped ok)
                      required by step 09 only
   --max-len N        step 08: drop union intervals of N nt or longer
-                     default 0 = no length filter. 300 = a full-length Alu,
-                     and drops the 53 NapRNAdb rows longer than one.
+                     default 300 = a full-length Alu; drops the 53 NapRNAdb
+                     rows at or above it. 0 = no length filter.
   --min-cov N        step 08: drop NapRNAdb rows whose Coverage column is
                      below N. default 0 = no coverage filter. Blunt on its
                      own -- see config.sh for what it actually removes.
@@ -130,8 +130,9 @@ if [ -z "${GENCODE:-}" ]; then
 fi
 RMSK="${RMSK:-$HOME/Downloads/transposon_proj/data/hg38_rmsk.gtf.gz}"
 
-# Optional plausibility filters on the union (step 08). Both default to 0 = off,
-# so a rerun reproduces the committed catalogue; step 08 warns when an
+# Plausibility filters on the union (step 08). --max-len defaults to 300, which is
+# what builds the current 718-locus catalogue; --min-cov is off. Pass --max-len 0 for
+# the unfiltered 765-locus set the earlier results used. Step 08 warns when an
 # implausible interval survives.
 #
 # --max-len: a handful of NapRNAdb entries span whole kilobases -- a host intron
@@ -145,7 +146,7 @@ RMSK="${RMSK:-$HOME/Downloads/transposon_proj/data/hg38_rmsk.gtf.gz}"
 # the two are only weakly correlated (Spearman -0.21), so a coverage floor is a
 # blunt instrument: 50 removes 199 of 543 rows whose median length is 183 nt --
 # ordinary loci. Use it to tighten an already length-filtered set, not alone.
-MAXLEN="${MAXLEN:-0}"
+MAXLEN="${MAXLEN:-300}"
 MINCOV="${MINCOV:-0}"
 
 # --- tools --------------------------------------------------------------
