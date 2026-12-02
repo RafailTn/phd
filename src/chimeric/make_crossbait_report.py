@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 from make_report import (CD_BAITS, HACA_BAITS, SRC_NOTE, poisson_ci, read_counts,  # noqa: E402
                          share_ci, verdict)
+from h1_controls import have as h1_missing, section as h1_section  # noqa: E402
 from crossbait_compute import ARM, read_fasta               # noqa: E402
 from paths import find_input, find_tool, proj, require      # noqa: E402
 
@@ -102,6 +103,12 @@ def main():
     HA = [p for p in hk if S.bait[p] in HACA_BAITS]
     CD = [p for p in hk if S.bait[p] in CD_BAITS]
     nl = [p for p in pairs if S.bait[p] == 'NOLC1']
+    # read class from the data: the longest guide + target arm a library yields
+    d['tlen'] = d.target_arm.str.len()
+    ipd = d[d.role == 'IP']
+    longest_arm = (ipd.alen + ipd.tlen).groupby(ipd.pair_id).max().reindex(pairs)
+    short = [p for p in pairs if longest_arm[p] < 80]           # 75-nt runs
+    full = [p for p in pairs if p not in short]
 
     def n(x, p, role='IP'):
         return int(((x.pair_id == p) & (x.role == role)).sum())
@@ -189,31 +196,59 @@ def main():
     ed_max = max(0, ed['AluACA'][1] - ed['AluACA'][2])
 
     # ---- 3 per library
+    md_arm = lambda p, k: int(ipd.loc[ipd.pair_id == p, k].median())
+    body += ['## Read length\n',
+             f'The libraries differ in read length, which changes how arms are called. {len(short)} pairs '
+             f'({", ".join(short)}) are short-read libraries; the other {len(full)} are long-read. IP against input '
+             '**within** a pair is unaffected. Chimera rates of the two groups are never compared with each other below (except in the equal-length test), and '
+             'short-read libraries are left out of every correlation across libraries or baits.\n',
+             md(pd.DataFrame([[p, 'short' if p in short else 'long', int(longest_arm[p]), md_arm(p, 'alen'), md_arm(p, 'tlen')]
+                              for p in pairs], columns=['pair', 'reads', 'longest guide + target arm (nt)',
+                                                        'median guide arm', 'median target arm']))]
     rows = []
     for p in pairs:
         ui, uc = n(U, p), n(U, p, 'input')
         sh, lo, hi = share_ci(ui, uc, dep.IP[p], dep.input[p])
-        rows.append([p, ui, uc, f'{rate(U)[p]:.2f}',
+        rows.append([p, 'short' if p in short else 'long', ui, uc, f'{rate(U)[p]:.2f}',
                      'n/a' if ui == 0 else f'{pc(sh)} ({pc(lo)} - {pc(hi)})', verdict(hi),
                      f'{rate(E)[p]:.1f}', f'{rate(E, "input")[p]:.1f}',
                      f'{rate(H[H.prov == "unique"])[p]:.0f}', f'{rate(C)[p]:.0f}'])
     body += ['## 3. Per-library rates\n',
              'Per million trimmed reads, all target classes, chrM removed. The false-positive share is '
              'the input rate over the IP rate (exact interval, as in the DKC1 report).\n',
-             md(pd.DataFrame(rows, columns=['pair', 'AluACA unique IP', 'input', 'unique per M',
+             md(pd.DataFrame(rows, columns=['pair', 'reads', 'AluACA unique IP', 'input', 'unique per M',
                                             'false-positive share (95% CI)', 'verdict', 'elsewhere IP per M',
                                             'elsewhere input per M', 'H/ACA unique per M', 'C/D per M']))]
-    x, y = len(Uip), len(U) - len(Uip)
-    psh = share_ci(x, y, tot_ip, tot_in)
-    ha, cdn = sum(n(U, p) for p in HA), sum(n(U, p) for p in CD)
-    body.append(f'Pooled: **{x} IP and {y} input** unique calls, false-positive share {pc(psh[0])} '
-                f'({pc(psh[1])} - {pc(psh[2])}). HEK293T: {ha} in the H/ACA baits, {cdn} in the C/D baits. '
-                f'The same HEK293T contrast is {rate(E)[HA].mean() / rate(E)[CD].mean():.1f}x for `elsewhere` '
-                'calls, so **a high H/ACA-over-C/D ratio does not identify AluACA RNA by itself**; '
-                'the per-million yield differs between libraries for every guide class.\n')
+    uf = U[U.pair_id.isin(full)]
+    x, y = int((uf.role == 'IP').sum()), int((uf.role == 'input').sum())
+    psh = share_ci(x, y, dep.IP[full].sum(), dep.input[full].sum())
+    body.append(f'Pooled over the long-read pairs: **{x} IP and {y} input** unique calls, false-positive share {pc(psh[0])} '
+                f'({pc(psh[1])} - {pc(psh[2])}). H/ACA and C/D baits of HEK293T are not compared here: the H/ACA baits are '
+                'long-read and the C/D baits short-read.\n')
+    t75 = os.path.join(proj(), 'results', 'chimeric_trunc75')
+    if os.path.exists(os.path.join(t75, 'calls.tsv.gz')) and os.path.exists(os.path.join(t75, 'samples_all.tsv')):
+        S7 = pd.read_csv(os.path.join(t75, 'samples_all.tsv'), sep='\t').set_index('pair_id')
+        d7 = pd.read_csv(os.path.join(t75, 'calls.tsv.gz'), sep='\t', low_memory=False)
+        d7 = d7[(d7.reference_target != 'chrM') & (d7.role == 'IP')]
+        n7 = {p: read_counts(os.path.join(t75, 'pairs', p, ARM, S7.ip_srr[p]), S7.ip_srr[p])['trimmed'] for p in S7.index}
+        ha7, cd7 = ['DKC1_75nt', 'GAR1_75nt'], ['FBL_75nt', 'NOP56_75nt', 'NOP58_75nt']
+        rows = []
+        for lab, m in (('AluACA unique', (d7.cls == 'AluACA') & (d7.prov == 'unique')),
+                       ('AluACA elsewhere', (d7.cls == 'AluACA') & (d7.prov == 'elsewhere')),
+                       ('H/ACA unique (positive control)', (d7.cls == 'H/ACA') & (d7.prov == 'unique')),
+                       ('C/D (should favour C/D baits)', d7.cls == 'C/D')):
+            ka, kc = (int((m & d7.pair_id.isin(g)).sum()) for g in (ha7, cd7))
+            na_, nc_ = sum(n7[q] for q in ha7), sum(n7[q] for q in cd7)
+            ci_ = binomtest(ka, ka + kc).proportion_ci()
+            f_ = lambda q: q / (1 - q) * nc_ / na_ if q < 1 else float('inf')
+            rows.append([lab, ka, kc, f'{f_(ka / (ka + kc)):.2f}x ({f_(ci_.low):.2f} - {f_(ci_.high):.2f})'])
+        body += ['**Equal-length test.** DKC1 and GAR1 reads cut to 75 nt and remapped, against the short-read C/D baits of '
+                 'HEK293T: pooled IP rate ratio (exact interval on read counts, which ignores library-to-library variation).\n',
+                 md(pd.DataFrame(rows, columns=['calls', 'H/ACA baits', 'C/D baits', 'rate ratio (95% CI)']))]
 
     # ---- 4 correlation
     R = pd.DataFrame({'hu': rate(H[H.prov == 'unique']), 'u': rate(U), 'e': rate(E), 'cd': rate(C)})
+    R = R.loc[full]                                             # no short-read libraries
     g = R.groupby(S.bait.reindex(R.index)).mean()
     rows = []
     cor = {}
@@ -228,7 +263,7 @@ def main():
     body += ['## 4. Do AluACA calls track H/ACA guides across baits?\n',
              md(pd.DataFrame(rows, columns=['AluACA calls', 'over', 'rho vs H/ACA guides', 'rho vs C/D guides',
                                             'partial rho vs H/ACA given C/D', 'permutation p (vs H/ACA)'])),
-             'Libraries share baits and cell lines, so the per-library p is optimistic; the bait-level row is '
+             'Long-read libraries only. Libraries share baits and cell lines, so the per-library p is optimistic; the bait-level row is '
              'the fairer one.\n']
 
     # ---- 5 binding
@@ -252,19 +287,29 @@ def main():
     alu = lc.index[lc == 'AluACA']
     rows = []
     bind = {}
+    old = {}
+    if a.previous and os.path.isdir(os.path.join(a.previous, 'coverage')):
+        o_ip, o_in, o_sz = load_coverage(a.previous)
+        oi = [k for k in alu if k in o_ip.index]
+        old = {p: (o_ip[p].loc[oi].sum() / o_sz[p][0]) / (o_in[p].loc[oi].sum() / o_sz[p][1]) for p in pairs if p in o_ip}
     for p in pairs:
         r = ratio(alu, p)
         boot = [ratio(rng.choice(alu, len(alu)), p) for _ in range(300)]
         lo, hi = np.nanpercentile(boot, [2.5, 97.5])
         drop = ipc[p].loc[alu].sort_values(ascending=False).index[10:]
         bind[p] = (r, lo, hi, ratio(drop, p))
-        rows.append([p, f'{r:.2f} ({lo:.2f} - {hi:.2f})', f'{ratio(drop, p):.2f}',
+        rows.append([p, 'short' if p in short else 'long', f'{r:.2f} ({lo:.2f} - {hi:.2f})',
+                     f'{old[p]:.2f}' if p in old else '', f'{ratio(drop, p):.2f}',
                      f'{ratio(lc.index[lc == "H/ACA"], p):.2f}', f'{ratio(lc.index[lc == "C/D"], p):.2f}'])
     body += ['## 5. Is AluACA RNA bound? (non-chimeric reads, no ligation involved)\n',
              'IP over input, uniquely mapped same-strand reads over loci, per million genome-mapped reads. '
              'The interval resamples loci, since a few loci hold much of the signal. snoRNA loci classed by name.\n',
-             md(pd.DataFrame(rows, columns=['pair', f'AluACA <={a.max_len} nt (95% CI)', 'without top 10 loci',
-                                            'H/ACA', 'C/D']))]
+             md(pd.DataFrame(rows, columns=['pair', 'reads', f'AluACA <={a.max_len} nt (95% CI)', 'old', 'without top 10 loci',
+                                            'H/ACA', 'C/D'])),
+             '`old`: same loci from the previous output, which overlapped loci with the whole span of an alignment '
+             'and so counted spliced reads for loci inside their introns. Fixed in `nonchimeric_coverage.py` '
+             '(aligned blocks). Counting changed, not only the catalogue. The interval resamples loci, not '
+             'libraries, and does not carry the Poisson noise of a shallow input (DKC1).\n']
     D = ipc.loc[alu] / pd.Series({p: size[p][0] for p in ipc.columns})
     I = inc.loc[alu] / pd.Series({p: size[p][1] for p in inc.columns})
     bound = [l for l in alu if all(D.loc[l, p] >= 2 and D.loc[l, p] >= 4 * I.loc[l, p] for p in HA)]
@@ -285,6 +330,7 @@ def main():
     uo_in = U[(U.role == 'input') & ~U.pair_id.isin(HA)]
     k_in, k_out = int(inb(uo_in).sum()), int(inb(out_l).sum())
     lo_b, hi_b = binomtest(k_out, len(out_l)).proportion_ci()
+    indep = lo_b > max(cov_ip, cov_in)
     top = pd.DataFrame({p: D.loc[bound, p] for p in HA + CD[:1]}).sort_values(HA[-1], ascending=False).head(15).round(1)
     body += [f'Bound set: **{len(bound)} of {len(alu)}** loci with >=2 reads per M and >=4x input in every '
              f'H/ACA bait ({", ".join(HA)}). Bound guides give {pc(share_b(Uip))} of unique IP calls and '
@@ -298,7 +344,9 @@ def main():
              f'loci hold {pc(cov_in)} of unique non-chimeric input reads and {pc(cov_ip)} of IP reads on AluACA loci '
              f'({seen} loci with any read), against {pc(share_b(out_l))} ({pc(lo_b)} - {pc(hi_b)}) of unique chimeric '
              f'IP calls and {k_in} of {len(uo_in)} in the inputs. Only the excess over those figures is attributable '
-             'to the RNA being in an RNP, and the IP figure is the stricter of the two.\n',
+             'to the RNA being in an RNP, and the IP figure is the stricter of the two. '
+             + ('The chimeric share exceeds both.' if indep else '**The chimeric share does not exceed the IP figure, so the overlap of '
+                'unique calls with bound loci is no evidence for H1.**') + '\n',
              'Most-bound loci (reads per M):\n', md(top.rename_axis('locus').reset_index())]
 
     # ---- 6 source of elsewhere
@@ -323,16 +371,16 @@ def main():
              pc(cp.intronic['IP'][p]), pc(cp.intronic['input'][p]), f'{er[p]:.1f}'] for p in pairs]
     h3 = {}
     for k in ('alu_sense', 'intronic'):
-        v = cp[k]['IP'].reindex(pairs)
-        h3[k] = (spearmanr(v, er)[0], perm_p(v.values, er.values, rng))
-        v2 = v.groupby(S.bait.reindex(pairs)).mean()
-        e2 = er.groupby(S.bait.reindex(pairs)).mean()
+        v, er_ = cp[k]['IP'].reindex(full), er[full]
+        h3[k] = (spearmanr(v, er_)[0], perm_p(v.values, er_.values, rng))
+        v2 = v.groupby(S.bait.reindex(full)).mean()
+        e2 = er_.groupby(S.bait.reindex(full)).mean()
         h3[k + '_bait'] = (spearmanr(v2, e2)[0], perm_p(v2.values, e2.values, rng))
     body += ['## 7. Does Alu-rich background in the library predict `elsewhere` calls?\n',
              'Share of sampled uniquely mapped non-chimeric reads in sense Alus and in introns.\n',
              md(pd.DataFrame(rows, columns=['pair', 'cell line', 'sense Alu, IP', 'sense Alu, input',
                                             'intronic, IP', 'intronic, input', '`elsewhere` IP per M'])),
-             f'Across libraries, `elsewhere` rate against IP sense-Alu share: rho = {h3["alu_sense"][0]:.2f} '
+             f'Across the {len(full)} long-read libraries, `elsewhere` rate against IP sense-Alu share: rho = {h3["alu_sense"][0]:.2f} '
              f'(p = {h3["alu_sense"][1]:.4f}; bait level {h3["alu_sense_bait"][0]:.2f}, '
              f'p = {h3["alu_sense_bait"][1]:.4f}); against IP intronic share: {h3["intronic"][0]:.2f} '
              f'(p = {h3["intronic"][1]:.4f}; bait level {h3["intronic_bait"][0]:.2f}). Bait and cell line are '
@@ -422,14 +470,27 @@ def main():
              md(pd.DataFrame(rows, columns=['calls', 'IP calls', 'at 5\' end', 'at 3\' end', 'uniform, per end']))]
     end_u = rows[0]
 
+    # ---- 11 H1 controls
+    miss = h1_missing(t75)
+    if miss:
+        body += ['## 11. H1 controls (steps 1-5)\n', f'Not run: {", ".join(miss)} missing from `results/chimeric_trunc75` (see `h1_controls.sh`).\n']
+        h1txt = 'the step 1-5 controls (section 11) have not been run'
+    else:
+        sec, h1c = h1_section(t75, md)
+        body += sec
+        passed = lambda k: 'passes' if h1c[k] else 'fails'
+        h1txt = (f'The rule fixed for the controls of section 11 is {"met" if h1c["met"] else "not met"}: step 1 (equal-length binding) {passed("a")}, step 2 (a per-locus set) {passed("b")}, '
+                 f'step 3 (host context) {passed("s3")}, step 4 (mature ends) {passed("s4")}, step 5 (box and fold) {passed("s5")} on AluACA loci in general; on the step 2 set rule (c) is {"met" if h1c["c"] else "not met"}. AluACA RNA as a class is enriched in DKC1 and GAR1'
+                 + ('' if h1c['met'] else ', but no defined *subset* is shown to be'))
+
     # ---- verdicts
     h1_chim = psh[2] < 0.5 and cor[('u', 'baits (replicates averaged)')][0] > cor[('e', 'baits (replicates averaged)')][0]
-    h1_bind = all(bind[p][1] > 2 for p in HA) and all(bind[p][2] < 2 for p in CD)
+    cdall = [p for p in pairs if S.bait[p] in CD_BAITS]
+    h1_bind = min(bind[p][1] for p in HA) > max(bind[p][2] for p in cdall)
     h1_top = all(bind[p][3] > 2 for p in HA)
-    indep = lo_b > max(cov_ip, cov_in)
     ends_ok = float(end_u[2][:-1]) > 2 * float(end_u[4][:-1])
     v = {
-        'H1': 'supported' if h1_chim and h1_bind and h1_top and indep and ends_ok else 'partly supported' if h1_bind or h1_chim else 'not supported',
+        'H1': 'suggestive' if h1_bind and h1_top else 'not supported',   # never 'supported' here, see the note
         'H2': 'supported' if (A.prov == 'elsewhere').mean() > 0.5 and ed_max < 0.25 else 'uncertain',
         'H3': 'consistent, confounded with cell line' if h3['alu_sense_bait'][0] > 0.5 and h3['alu_sense_bait'][1] < 0.05 else 'not supported at bait level',
         'H4': 'supported' if p_hb < 0.05 and p_eb < 0.05 and rr['AluACA unique'][0] / rr['AluACA unique'][1] > max(rr['C/D'][0] / rr['C/D'][1], rr['AluACA elsewhere'][0] / rr['AluACA elsewhere'][1]) else 'not established',
@@ -457,7 +518,8 @@ def main():
     o += ['## Summary\n', md(summ),
           '**These hypotheses were formed while looking at these data, so the p-values are descriptive and '
           'uncorrected, and nothing here is a confirmation.** The independent-library checks (section 5) are the '
-          'strongest guard available. H/ACA baits exist only in '
+          'strongest guard available. **H1 is capped at "suggestive" in this report.** '
+          + h1txt + '. H/ACA baits exist only in '
           f'{", ".join(sorted(set(S.cell_line[HA])))} ({len(HA)} libraries); replicated baits: '
           + ', '.join(f'{b} {c}' for (b, c), k in S.groupby(['bait', 'cell_line']).size().items() if k > 1) + '.\n']
     path = a.report or os.path.join(a.out, 'RESULTS.hg19.md')

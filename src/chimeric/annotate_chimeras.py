@@ -10,7 +10,7 @@ itself does not:
 
   1. Which chimeras are guided by an **AluACA** rather than a canonical snoRNA.
      In the merged source catalogue AluACA records are exactly those whose FASTA id
-     ends `.id3xxx` (ids 3001-3765, numbered above snoRNA.txt.fa's highest id so the
+     ends `.id3xxx` (ids 3001-3718, numbered above snoRNA.txt.fa's highest id so the
      two sets cannot collide). A read can have several equal-scoring guides, so each
      chimera is classed AluACA / snoRNA / ambiguous rather than assigned outright.
 
@@ -78,9 +78,9 @@ def _open(path):
 def load_alu_names(path):
     """The exact set of AluACA record names, read from the union FASTA.
 
-    Do not infer this from the identifier. The union records are numbered id3001-id3765,
+    Do not infer this from the identifier. The union records are numbered id3001-id3718,
     but 92 names in snoRNA.txt.fa (ACA64.id366, SCARNA17.id347, SNORA73B.id384, ...) also
-    begin "id3", so a prefix test silently reclassifies them as AluACA. All 765 union
+    begin "id3", so a prefix test silently reclassifies them as AluACA. All 718 union
     names appear verbatim in the merged catalogue and none collides with a snoRNA name,
     so exact membership is both available and unambiguous.
     """

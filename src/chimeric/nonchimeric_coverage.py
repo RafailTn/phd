@@ -223,6 +223,7 @@ def count_bam(bam, index, dedup=True, min_overlap=10):
     Single pass with a bisect lookup rather than a fetch per region: it needs no sorted,
     indexed BAM (STAR writes the masking BAM unsorted) and no temp files. A read
     overlapping two loci is counted in both; the per-locus TSV makes that auditable.
+    Overlap is over aligned blocks, so a spliced read does not count for loci in its intron.
 
     Deduplication is applied only to reads that touch a locus, so the set stays small.
     The library totals come from the masking logs and are NOT deduplicated -- which is the
@@ -245,6 +246,8 @@ def count_bam(bam, index, dedup=True, min_overlap=10):
             # overlap a half-open interval.
             i = bisect.bisect_left(starts, a.reference_end)
             aln_strand = '-' if a.is_reverse else '+'
+            # aligned blocks, not reference_start..reference_end: a spliced read covers no intron
+            blocks = a.get_blocks()
             nh = a.get_tag('NH') if a.has_tag('NH') else 1
             umi = a.query_name.rsplit('_', 1)[-1]
             for start, end, name, strand, cls in reversed(rows[:i]):
@@ -253,7 +256,7 @@ def count_bam(bam, index, dedup=True, min_overlap=10):
                 # read, nothing earlier can either.
                 if start + MAX_LOCUS < a.reference_start:
                     break
-                ov = min(end, a.reference_end) - max(start, a.reference_start)
+                ov = sum(max(0, min(end, e) - max(start, b)) for b, e in blocks)
                 if ov < min(min_overlap, end - start):
                     continue
                 n_hit += 1

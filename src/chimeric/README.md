@@ -658,10 +658,10 @@ python3 src/chimeric/crossbait_compute.py
 python3 src/chimeric/make_crossbait_report.py --previous results/chimeric_crossbait_unfiltered
 ```
 
-> **Status, 30 November 2026:** not yet regenerated with the ≤300 nt catalogue, so
-> `results/chimeric_crossbait/` is empty until the last pairs are mapped. The earlier report
-> is in `results/chimeric_crossbait_unfiltered/`. It predates the read-length finding: do not
-> quote its between-bait chimera rates or correlations that include the 75-nt libraries.
+The report was regenerated on 1 December 2026 with the ≤300 nt catalogue and the corrected
+coverage. The earlier one is in `results/chimeric_crossbait_unfiltered/`: do not quote its between-bait
+chimera rates, correlations or binding figures. Long-read libraries only enter the correlations; H1 is
+capped at "suggestive". Section 11 holds the [H1 controls](#h1-controls).
 
 `crossbait_compute.py` aligns every guide arm to the genome with bowtie and adds a `prov`
 column (`unique`, `tied`, `elsewhere`, `truncated`, `nohit`); it builds
@@ -676,5 +676,61 @@ Mistakes caught while building it:
   with 75-nt libraries and must not be used; arms that match another Alu better showed an
   even larger ratio.
 - Leaving the 75-nt libraries out moves the bait-level correlation from 0.91 to 0.80 (9 baits).
+- `nonchimeric_coverage.py` counted a spliced read for every locus inside its intron (overlap with
+  `reference_start..reference_end`), so reads in the C/D baits and inputs inflated the denominator.
+  Fixed 30 November 2026 (aligned blocks). DKC1 and GAR1 IP over input on AluACA loci goes from
+  7.6x and 7.7x to 16.2x (10.9-25.2) and 13.2x (11.5-15.3); 15.4x and 12.7x at 75 nt, against 2.1x
+  (FBL), 1.2x (NOP56) and 1.1x (NOP58) there and 0.5x in FBL HepG2 (`trunc75_binding.py`). Section 5
+  of any earlier cross-bait report, and every binding figure before this date, used the old counts.
 - The bound-locus enrichment looked like 43% against 6% until compared with unique
-  non-chimeric reads (31%), which share its mappability bias.
+  non-chimeric reads (31%), which share its mappability bias. With the corrected coverage it is 48%
+  against 63%, so it is no evidence for H1 at all.
+
+### H1 controls
+
+H1 says a subset of AluACAs forms H/ACA RNPs. Five controls test it on non-chimeric reads, with
+DKC1 and GAR1 cut to 75 nt against the 75-nt C/D baits (FBL, NOP56, NOP58):
+
+| step | script | question | result |
+|---|---|---|---|
+| 1 | `trunc75_binding.py` | AluACA IP/input above every C/D bait at equal length? | pass: DKC1 15.4x, GAR1 12.7x; FBL 2.1x, NOP56 1.2x, NOP58 1.1x |
+| 2 | `locus_binding_model.py`, `locus_holdout.py` | which loci? | 117 of 206 at 5% FDR; 0 in DKC1 alone, 105 in GAR1 alone; 12-139 as the overdispersion changes |
+| 3 | `locus_context_control.py`, `locus_context_report.py` | above host introns and same-gene Alus, more than in the C/D baits? | fail: DKC1 2.1-6.2x, but GAR1 vs FBL 0.92 (0.72-1.30) |
+| extra | `stable_rna_yardstick.py` | above stable RNAs? | H/ACA over C/D 6.1-27x; not part of the rule |
+| 4 | `mature_end_test.py`, `mature_start_enrichment.py` | do reads start at annotated 5' ends, more than in C/D baits? | fail: 45% in DKC1/GAR1, 35-41% in the C/D baits |
+| 5 | `box_fold_test.py` | do H box, ACA position and fold predict binding? | fail: no positive association in 219 loci |
+| 3-5 | `h1_set_tests.py` | the same on step 2's 117 loci, and on an independent split (79 loci)? | fail: both |
+
+The rule, fixed before step 1: (a) step 1 passes, (b) step 2 gives a set, (c) the set passes step 3
+and at least one of steps 4 and 5; otherwise H1 is "suggestive". (c) is judged on the set, and the
+independent split must agree (fixed before the set was tested). It is not met. **AluACA RNA as a
+class is enriched in DKC1 and GAR1; no defined subset is shown to be bound.**
+
+```bash
+bash src/chimeric/h1_controls.sh            # rerun all steps into results/chimeric_trunc75/*.txt
+python3 src/chimeric/make_crossbait_report.py --previous results/chimeric_crossbait_unfiltered
+```
+
+`h1_controls.py` parses those tables into section 11 and the verdict. Numbers are not typed into
+the report, and a table whose layout changed raises an error. The figures above are copies from the
+report of 1 December 2026; the report is the source.
+
+Limits and mistakes:
+
+- Steps 3-5 first ran on AluACA loci in general; `h1_set_tests.py` runs them on the 117-locus set. That
+  set was chosen with all five libraries, so its contrasts are biased upward (DKC1's too), and it still
+  fails: GAR1 vs FBL is 0.83 (0.57-1.58) against introns and 0.82 (0.46-1.81) against same-gene Alus. The
+  split (GAR1 vs NOP56+NOP58 selects, DKC1 vs FBL tests) keeps the DKC1 excess over same-gene Alus, 10.9
+  (3.0-38.7), but not over introns, 1.53 (0.76-5.37). Step 4 and step 5 show nothing in the split.
+- DKC1 has 11 input reads in the set and 13 in the split: a failure is not evidence of no binding.
+- DKC1 has 26 input reads on AluACA loci (38 uncut), and there is one library per bait.
+- Step 3 fails for GAR1 because introns differ between libraries (0.21 IP/input in FBL, 1.43 in GAR1).
+  That was first read as C/D IPs depleting everything else; mRNA exons (0.74 in FBL, 0.86-0.90 in
+  DKC1/GAR1) show it is intron-specific.
+- Step 4 is circular where the annotation is NapRNAdb's, and its 3' test is uninformative
+  (H/ACA and C/D snoRNAs fail it).
+- Step 5: every NapRNAdb-backed locus has the 3' ACA, so that feature cannot vary. The test
+  can detect a partial r of about 0.19, so a weak association is not excluded. An early version gave
+  box-less loci the best `gap` score and let the constant feature turn the q values into NaN; neither
+  changed a verdict.
+- Binding tables use `results/chimeric_trunc75/blocks/` (FBL HepG2 included), not `coverage/`.

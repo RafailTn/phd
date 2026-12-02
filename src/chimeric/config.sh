@@ -41,7 +41,7 @@ chimeric eCLIP pipeline - configuration flags
                      and the index density together
   --source WHICH     plain | merged | <path>    [default: merged]
                      plain  = snoRNA.txt.fa, the 1936-record catalogue
-                     merged = AluACA_snoRNA_merged_nr.fasta, + the 765 AluACAs
+                     merged = AluACA_snoRNA_merged_nr.fasta, + the 718 AluACAs
   --source-fasta F   the guide catalogue, as an explicit path
   --cpus N           threads                    [default: nproc]
   --srr ACC          sample accession; repeatable. Defaults to the IP and the

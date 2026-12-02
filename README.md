@@ -24,7 +24,10 @@ the earlier 765-locus catalogue are in `results/*_unfiltered/`. The hg38 reports
 rDNA models make that build unable to reproduce the published calls.
 
 The same pipeline is run on all fourteen IP/input pairs of Song et al. 2025, into
-`results/chimeric_pairs/<pair>/`. A cross-bait report compares them. The libraries differ in
+`results/chimeric_pairs/<pair>/`. A [cross-bait report](results/chimeric_crossbait/RESULTS.hg19.md)
+compares them, and its section 11 holds the controls on H1 (a subset of AluACAs forms H/ACA RNPs):
+AluACA RNA as a class is enriched in DKC1 and GAR1, but no defined subset is shown to be bound
+([details](src/chimeric/README.md#h1-controls)). The libraries differ in
 read length, which limits that comparison: see
 [the chimeric README](src/chimeric/README.md#all-fourteen-ipinput-pairs).
 
